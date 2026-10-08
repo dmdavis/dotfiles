@@ -287,3 +287,30 @@ obsidian-template-pull() {
 }
 
 [[ -o interactive ]] && _pgapp_reindex_check
+
+# -----------
+# Claude Code
+# -----------
+#
+# Claude Code writes ~/.claude.json atomically: it writes
+# ~/.claude.json.tmp.<pid>.<hex>, then renames it over the real file. A temp
+# file only survives if that process died between the writing and the rename.
+# The location can't be configured (it must share a filesystem with the
+# target for the rename to be atomic), so sweep the leftovers instead.
+
+claude-clean-tmp() {
+  emulate -L zsh
+  setopt null_glob
+  local f pid removed=0 live=0
+  for f in ~/.claude.json.tmp.*(.); do
+    pid=${${f:t}#.claude.json.tmp.}
+    pid=${pid%%.*}
+    # The pid is embedded in the name; leave alone any file whose writer is still running.
+    if [[ "$pid" == <-> ]] && kill -0 "$pid" 2>/dev/null; then
+      (( live++ ))
+      continue
+    fi
+    trash "$f" && (( removed++ ))
+  done
+  print "claude-clean-tmp: removed $removed, skipped $live in use"
+}
