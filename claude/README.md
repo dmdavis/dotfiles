@@ -83,6 +83,13 @@ omitted.
 
 - Colors are raw ANSI escapes; no external theme or dependency beyond `jq`.
 - The context segment turns yellow at 50% and red with a `⚠` at 80%.
+- The context limit and percentage are measured against the auto-compact window,
+  not the model's full context window. The harness JSON omits it, so the script
+  resolves `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, then the settings files
+  (`modelSettings.{model}.autoCompactWindow`, then `autoCompactWindow`), and
+  treats `auto` as 400k on 1M-context models. The `auto` figure is hardcoded and
+  may drift; a window passed with `--autocompact` is not detected. Compaction
+  itself can fire somewhat below the window.
 - Only the first 8 characters of the session ID are shown.
 - The subagent segment (`⚙ h4 o1 s10`) counts Task/Agent dispatches this
   session, grouped by model — first letter plus count. A green `⚡n` appends

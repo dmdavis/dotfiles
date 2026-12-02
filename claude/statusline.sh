@@ -27,12 +27,68 @@ if [ -n "$cwd" ]; then
            || git -C "$cwd" rev-parse --short HEAD 2>/dev/null)
 fi
 
+# --- Auto-compact window ----------------------------------------------------
+# The harness JSON reports only the model's full context window, so resolve the
+# compaction window the way Claude Code does. A --autocompact launch flag is
+# invisible from here.
+
+# "500k", "1M", "200000", or bare 100-1000 (thousands) -> tokens; else nothing.
+to_tokens() {
+  awk -v v="$1" 'BEGIN {
+    m = 1
+    if      (v ~ /[kK]$/) { m = 1000;    sub(/.$/, "", v) }
+    else if (v ~ /[mM]$/) { m = 1000000; sub(/.$/, "", v) }
+    if (v !~ /^[0-9]+(\.[0-9]+)?$/) exit
+    if (m == 1 && v >= 100 && v <= 1000) m = 1000
+    printf "%d", v * m
+  }'
+}
+
+# The window set by the highest-precedence settings file that names one. Within
+# a file, a per-model entry (what /autocompact writes) beats the top-level key.
+settings_window() {
+  local id=$1 proj=$2 f v
+  local user=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+  for f in "/Library/Application Support/ClaudeCode/managed-settings.json" \
+           "/etc/claude-code/managed-settings.json" \
+           "$proj/.claude/settings.local.json" \
+           "$proj/.claude/settings.json" \
+           "$user/settings.json"; do
+    [ -f "$f" ] || continue
+    # Keys are canonical model names; they also match dated, [1m], Bedrock and
+    # Vertex spellings of the id. The longest matching key wins.
+    v=$(jq -r --arg id "$id" '
+          ([ .modelSettings // {} | to_entries[]
+             | .key as $k
+             | select(.value.autoCompactWindow != null)
+             | select($id | test("(^|[./])" + $k + "($|\\[|@|:|-[0-9]{8}|-v[0-9])"))
+           ] | max_by(.key | length) | .value.autoCompactWindow)
+          // .autoCompactWindow // empty' "$f" 2>/dev/null)
+    [ -n "$v" ] && { printf '%s' "$v"; return; }
+  done
+}
+
 # --- Live context-window usage (harness-reported, tracks the active model) --
 ctx_str=""
 ctx_limit=$(jq -r '.context_window.context_window_size // 0' <<<"$input")
 if [ "$ctx_limit" -gt 0 ] 2>/dev/null; then
   tokens=$(jq -r '.context_window.total_input_tokens // 0' <<<"$input")
-  pct=$(jq -r '.context_window.used_percentage // 0' <<<"$input")
+  pct=$(jq -r '.context_window.used_percentage // 0 | floor' <<<"$input")
+
+  window=$(to_tokens "${CLAUDE_CODE_AUTO_COMPACT_WINDOW:-}")
+  if [ -z "$window" ]; then
+    model_id=$(jq -r '.model.id // ""' <<<"$input")
+    proj=$(jq -r '.workspace.project_dir // .cwd // ""' <<<"$input")
+    window=$(settings_window "$model_id" "$proj")
+    window=$(to_tokens "$window")
+  fi
+  # Unset or "auto": 400k on 1M-context models, otherwise the full window.
+  if [ -z "$window" ] && [ "$ctx_limit" -ge 1000000 ]; then window=400000; fi
+  if [ -n "$window" ] && [ "$window" -lt "$ctx_limit" ]; then
+    ctx_limit=$window
+    pct=$(( tokens * 100 / ctx_limit ))
+  fi
+
   warn=""
   if   [ "$pct" -ge 80 ]; then col=$RED; warn=" ⚠"
   elif [ "$pct" -ge 50 ]; then col=$YEL
