@@ -265,5 +265,4 @@ if [[ -d "$DOTFILES/machines/$HOSTNAME" ]]; then
   done
 fi
 
-# OpenClaw Completion
-#source "$HOME/.openclaw/completions/openclaw.zsh"
+test -e "${HOME}/.iterm2_shell_integration.zsh" && source "${HOME}/.iterm2_shell_integration.zsh"
