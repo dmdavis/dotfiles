@@ -99,6 +99,19 @@ if [ "$ctx_limit" -gt 0 ] 2>/dev/null; then
   ctx_str="${col}◕ ${pct}% ${DIM}(${k}k/${limit_k}k)${col}${warn}${RST}"
 fi
 
+# --- Compaction count -------------------------------------------------------
+# The harness JSON has no compaction counter, but each compaction (auto or
+# /compact) appends a "compact_boundary" entry to the session transcript. Quotes
+# inside message text are JSON-escaped, so mentions of the marker don't match.
+compact_str=""
+transcript=$(jq -r '.transcript_path // ""' <<<"$input")
+if [ -f "$transcript" ]; then
+  compactions=$(LC_ALL=C grep -cF '"subtype":"compact_boundary"' "$transcript" 2>/dev/null)
+  if [ "${compactions:-0}" -gt 0 ] 2>/dev/null; then
+    compact_str="${YEL}⇊ ${compactions}${RST}"
+  fi
+fi
+
 # --- Subagent dispatches (Task/Agent tool; e.g. Superpowers stage 4) --------
 # The harness JSON carries no subagent data, so read it off disk instead. Each
 # dispatch writes agent-<id>.meta.json (agentType, description, model) beside
@@ -157,6 +170,7 @@ out="${out}${SEP}${think_str}"
 [ -n "$cwd" ]     && out="${out}${SEP}${BLU} ${cwd##*/}${RST}"
 [ -n "$branch" ]  && out="${out}${SEP}${CYN} ${branch}${RST}"
 [ -n "$ctx_str" ] && out="${out}${SEP}${ctx_str}"
+[ -n "$compact_str" ] && out="${out}${SEP}${compact_str}"
 [ -n "$agents_str" ] && out="${out}${SEP}${agents_str}"
 if [ "$added" -gt 0 ] || [ "$removed" -gt 0 ]; then
   out="${out}${SEP}${GRN}+${added}${RST}/${RED}-${removed}${RST}"
